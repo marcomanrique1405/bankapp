@@ -9,13 +9,14 @@ import com.marco.bankapp.auth.mapper.AuthMapper;
 import com.marco.bankapp.auth.repository.AppUserRepository;
 import com.marco.bankapp.common.exception.ConflictException;
 import com.marco.bankapp.customer.service.CustomerService;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,11 +32,12 @@ public class AuthService {
     @Transactional
     public RegisterResponse register(RegisterRequest registerRequest) {
 
-        if (appUserRepository.existsByEmail(registerRequest.getEmail())) {
-            throw new ConflictException(
-                    "EMAIL_ALREADY_EXISTS",
-                    "Email is already registered"
-            );
+        String email = registerRequest.getEmail()
+                .trim()
+                .toLowerCase(Locale.ROOT);
+
+        if (appUserRepository.existsByEmail(email)) {
+            throw emailAlreadyExists();
         }
 
         Instant now = Instant.now();
@@ -46,7 +48,7 @@ public class AuthService {
 
         AppUser appUser = AppUser.builder()
                 .id(UUID.randomUUID())
-                .email(registerRequest.getEmail())
+                .email(email)
                 .passwordHash(passwordHash)
                 .status(UserStatus.ACTIVE)
                 .roles(Set.of(Role.CLIENTE))
@@ -54,7 +56,14 @@ public class AuthService {
                 .updatedAt(now)
                 .build();
 
-        AppUser savedUser = appUserRepository.save(appUser);
+        AppUser savedUser;
+        try {
+            // saveAndFlush sends the INSERT now, so a duplicate email that slipped
+            // past existsByEmail (two simultaneous requests) is caught here as 409.
+            savedUser = appUserRepository.saveAndFlush(appUser);
+        } catch (DataIntegrityViolationException exception) {
+            throw emailAlreadyExists();
+        }
 
         customerService.createForRegistration(
                 savedUser.getId(),
@@ -65,7 +74,14 @@ public class AuthService {
         );
 
         return authMapper.toRegisterResponse(savedUser);
-        
+
+    }
+
+    private ConflictException emailAlreadyExists() {
+        return new ConflictException(
+                "EMAIL_ALREADY_EXISTS",
+                "Email is already registered"
+        );
     }
 
 }
