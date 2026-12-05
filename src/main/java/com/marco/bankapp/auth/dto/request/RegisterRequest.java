@@ -21,15 +21,12 @@ public class RegisterRequest {
     @NotBlank
     @Email
     @Size(max = 320)
-    @Pattern(
-            regexp = "^[^A-Z]*$",
-            message = "Email must be lowercase"
-    )
     private String email;
 
     @NotBlank
+    @Size(min = 8, max = 72)
     private String password;
-    
+
     @Size(max = 20)
     private String phone;
 
