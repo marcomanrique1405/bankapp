@@ -88,11 +88,25 @@ if (-not (Test-Path "$data/PG_VERSION")) {
 }
 & "$pg/pg_ctl.exe" -D $data status *> $null
 if ($LASTEXITCODE -ne 0) {
-    # PowerShell can wait for the entire native process tree when pg_ctl is
-    # invoked directly. Wait only for pg_ctl; PostgreSQL must stay running.
-    $pgStart = Start-Process -FilePath "$pg/pg_ctl.exe" -ArgumentList @('-D', "`"$data`"", '-l', "`"$tools/postgres.log`"", '-o', "`"-h 127.0.0.1 -p $env:DB_PORT`"", '-w', 'start') -WindowStyle Hidden -PassThru -RedirectStandardOutput "$tools/pg-start.log" -RedirectStandardError "$tools/pg-start-error.log"
-    $pgStart.WaitForExit()
-    if ($pgStart.ExitCode -ne 0) { throw 'PostgreSQL failed to start. See .local/pg-start-error.log.' }
+    # Launch pg_ctl through Windows management, like the backend below. PostgreSQL
+    # then inherits no console or pipe handles from this script, so a caller that
+    # captures our output (a VS Code task, a redirect) does not hang waiting for it.
+    # Readiness is checked with pg_isready: Start-Process -PassThru can report a
+    # null ExitCode on Windows PowerShell, which looked like a failed start.
+    $hidden = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+    $pgLauncher = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+        CommandLine = "`"$pg\pg_ctl.exe`" -D `"$data`" -l `"$tools\postgres.log`" -o `"-h 127.0.0.1 -p $env:DB_PORT`" start"
+        CurrentDirectory = $PSScriptRoot
+        ProcessStartupInformation = $hidden
+    }
+    if ($pgLauncher.ReturnValue -ne 0) { throw "Could not launch PostgreSQL: Windows error $($pgLauncher.ReturnValue)" }
+    $pgReady = $false
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        & "$pg/pg_isready.exe" -h 127.0.0.1 -p $env:DB_PORT *> $null
+        if ($LASTEXITCODE -eq 0) { $pgReady = $true; break }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $pgReady) { throw 'PostgreSQL did not start within 60 seconds. See .local/postgres.log.' }
 }
 $env:PGPASSWORD = $env:DB_PASSWORD
 try {
