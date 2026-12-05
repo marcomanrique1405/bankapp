@@ -1,0 +1,12 @@
+@baseUrl = http://127.0.0.1:8080
+
+### Salud del backend (debe responder 200 y status UP)
+GET {{baseUrl}}/actuator/health
+Accept: application/json
+
+### Especificacion OpenAPI
+GET {{baseUrl}}/v3/api-docs
+Accept: application/json
+
+### Swagger UI
+GET {{baseUrl}}/swagger-ui/index.html
