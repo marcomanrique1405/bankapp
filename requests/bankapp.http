@@ -10,3 +10,18 @@ Accept: application/json
 
 ### Swagger UI
 GET {{baseUrl}}/swagger-ui/index.html
+
+
+### Registrar usuario (201 la primera vez, 409 si el email ya existe)
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+Accept: application/json
+
+{
+  "firstName": "Marco",
+  "lastName": "Manrique",
+  "email": "marco@example.com",
+  "password": "Secreta123",
+  "phone": "7471234567",
+  "dateOfBirth": "2002-05-14"
+}
